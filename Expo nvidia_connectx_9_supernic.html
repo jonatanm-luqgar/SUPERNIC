@@ -1,0 +1,1857 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NVIDIA ConnectX-9 SuperNIC | Fundamentos de Hardware (1º ASIR)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Fuentes Google: Inter y JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Three.js r128 y OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: '#08090b',
+                        graphite: '#111317',
+                        steel: '#1a1d24',
+                        nvidia: '#76B900',
+                        cyanTech: '#38bdf8'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #08090b;
+            color: #e5e7eb;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Fondo con retícula técnica sutil */
+        .tech-grid {
+            background-size: 44px 44px;
+            background-image: 
+                linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+        }
+
+        /* Paneles Glassmorphism sobrios */
+        .glass-card {
+            background: rgba(17, 19, 23, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .glass-header {
+            background: rgba(8, 9, 11, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+
+        /* Contenedor WebGL 3D */
+        #viewer-wrapper {
+            position: relative;
+            width: 100%;
+            height: 640px;
+            background: radial-gradient(circle at 45% 48%, #181c24 0%, #090a0d 80%);
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        @media (max-width: 768px) {
+            #viewer-wrapper {
+                height: 540px;
+            }
+        }
+
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+            cursor: grab;
+        }
+        #canvas-container canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Pines 3D interactivos */
+        .hotspot {
+            position: absolute;
+            width: 28px;
+            height: 28px;
+            margin-left: -14px;
+            margin-top: -14px;
+            border-radius: 9999px;
+            background: rgba(11, 13, 17, 0.92);
+            border: 1.5px solid #76B900;
+            color: #ffffff;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            box-shadow: 0 0 12px rgba(118, 185, 0, 0.4);
+            transition: transform 0.18s ease, background-color 0.18s ease, opacity 0.22s ease, box-shadow 0.18s ease;
+        }
+
+        .hotspot:hover, .hotspot.active {
+            transform: scale(1.22);
+            background: #76B900;
+            color: #08090b;
+            box-shadow: 0 0 20px rgba(118, 185, 0, 0.85);
+        }
+
+        .hotspot.occluded {
+            opacity: 0.25;
+            transform: scale(0.85);
+        }
+
+        .hotspot.hidden-pin {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        .btn-ui {
+            transition: all 0.18s ease;
+        }
+        .btn-ui:hover {
+            border-color: rgba(118, 185, 0, 0.55);
+            background: rgba(118, 185, 0, 0.1);
+        }
+        .btn-ui.active {
+            background: rgba(118, 185, 0, 0.18);
+            border-color: #76B900;
+            color: #a3e635;
+        }
+
+        /* Animación de flujo de paquetes */
+        @keyframes pulseFlow {
+            0%, 100% { opacity: 0.35; transform: scaleX(0.98); }
+            50% { opacity: 1; transform: scaleX(1); }
+        }
+        .flow-line {
+            animation: pulseFlow 2.2s infinite ease-in-out;
+        }
+
+        /* Scrollbar personalizada */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #08090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #272b36;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #76B900;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-nvidia selection:text-obsidian">
+
+    <!-- =====================================================================
+         1. NAVEGACIÓN SUPERIOR FIJA (GLASSMORPHISM OSCURO)
+    ====================================================================== -->
+    <header class="fixed top-0 left-0 right-0 z-50 glass-header">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <!-- Marca Académica / Hardware -->
+            <a href="#vision-general" class="flex items-center gap-3 group">
+                <div class="w-2.5 h-7 rounded-sm bg-nvidia shadow-[0_0_12px_rgba(118,185,0,0.65)] group-hover:scale-105 transition-transform"></div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-white tracking-tight text-sm sm:text-base">NVIDIA ConnectX-9 SuperNIC</span>
+                        <span class="hidden md:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-steel text-gray-300 border border-white/10">1º ASIR</span>
+                    </div>
+                    <p class="text-[11px] font-mono text-gray-400">Fundamentos de Hardware • Subsistema E/S</p>
+                </div>
+            </a>
+
+            <!-- Enlaces de Navegación Suave -->
+            <nav class="hidden lg:flex items-center gap-1 text-xs font-medium text-gray-300">
+                <a href="#vision-general" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition">Visión General</a>
+                <a href="#modelo-3d" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-nvidia"></span>
+                    Modelo 3D Interactivo
+                </a>
+                <a href="#anatomia-hardware" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition">Arquitectura Hardware</a>
+                <a href="#flujo-rdma" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition">Flujo RDMA</a>
+                <a href="#especificaciones" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition">Especificaciones</a>
+                <a href="#comparativa" class="px-3 py-2 rounded-lg hover:text-white hover:bg-white/5 transition">Comparativa</a>
+            </nav>
+
+            <!-- Botón menú móvil -->
+            <button id="mobile-menu-btn" class="lg:hidden p-2 rounded-lg bg-steel border border-white/10 text-gray-300 hover:text-white" aria-label="Abrir menú">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+        </div>
+
+        <!-- Menú desplegable móvil -->
+        <div id="mobile-menu" class="hidden lg:hidden bg-graphite border-b border-white/10 px-4 pt-2 pb-4 space-y-1 text-sm">
+            <a href="#vision-general" class="block px-3 py-2 rounded-lg text-gray-300 hover:bg-white/5 hover:text-white">Visión General</a>
+            <a href="#modelo-3d" class="block px-3 py-2 rounded-lg text-nvidia font-medium hover:bg-white/5">Modelo 3D Interactivo</a>
+            <a href="#anatomia-hardware" class="block px-3 py-2 rounded-lg text-gray-300 hover:bg-white/5 hover:text-white">Arquitectura Hardware</a>
+            <a href="#flujo-rdma" class="block px-3 py-2 rounded-lg text-gray-300 hover:bg-white/5 hover:text-white">Flujo RDMA y Unidades</a>
+            <a href="#especificaciones" class="block px-3 py-2 rounded-lg text-gray-300 hover:bg-white/5 hover:text-white">Especificaciones Técnicas</a>
+            <a href="#comparativa" class="block px-3 py-2 rounded-lg text-gray-300 hover:bg-white/5 hover:text-white">Comparativa Generacional</a>
+        </div>
+    </header>
+
+    <!-- =====================================================================
+         2. SECCIÓN HERO (PORTADA DE IMPACTO)
+    ====================================================================== -->
+    <section id="vision-general" class="relative pt-28 pb-16 sm:pt-36 sm:pb-24 tech-grid border-b border-white/10">
+        <!-- Iluminación ambiental sutil -->
+        <div class="absolute top-20 left-1/2 -translate-x-1/2 w-[680px] h-[280px] bg-nvidia/10 blur-[130px] rounded-full pointer-events-none"></div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+            <div class="max-w-4xl">
+                <!-- Etiqueta técnica -->
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-graphite border border-white/10 mb-6">
+                    <span class="w-2 h-2 rounded-full bg-nvidia animate-pulse"></span>
+                    <span class="text-[11px] sm:text-xs font-mono tracking-wider text-gray-300 uppercase">
+                        ARQUITECTURA DE RED PARA FÁBRICAS DE IA • HASTA 1.6 Tb/s • PCIe GEN 6.0
+                    </span>
+                </div>
+
+                <!-- Título principal -->
+                <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.1] mb-6">
+                    NVIDIA ConnectX-9 SuperNIC: <span class="text-transparent bg-clip-text bg-gradient-to-r from-gray-100 via-gray-300 to-gray-500">Interconexión de Ultra-Alto Rendimiento</span>
+                </h1>
+
+                <!-- Subtítulo -->
+                <p class="text-base sm:text-lg text-gray-400 leading-relaxed max-w-3xl mb-8">
+                    Frontera crítica entre el <strong class="text-gray-200 font-medium">subsistema de Entrada/Salida (E/S) del servidor</strong> y las redes de supercomputación a hiperescala (<span class="font-mono text-gray-300">Ethernet 800GbE</span> / <span class="font-mono text-gray-300">InfiniBand XDR</span>). Diseñada para mover terabits por segundo directamente hacia la memoria de las GPUs sin saturar la CPU anfitriona.
+                </p>
+
+                <!-- Botones de acción -->
+                <div class="flex flex-wrap items-center gap-4 mb-14">
+                    <a href="#modelo-3d" class="px-6 py-3.5 rounded-xl bg-nvidia hover:bg-[#84cc00] text-obsidian font-semibold text-sm transition shadow-[0_0_25px_rgba(118,185,0,0.3)] flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/></svg>
+                        Explorar Modelo 3D
+                    </a>
+                    <a href="#anatomia-hardware" class="px-6 py-3.5 rounded-xl bg-graphite hover:bg-steel text-white border border-white/15 font-medium text-sm transition flex items-center gap-2">
+                        <svg class="w-4 h-4 text-cyanTech" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
+                        Analizar Arquitectura
+                    </a>
+                </div>
+            </div>
+
+            <!-- 4 KPIs Destacados -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="glass-card rounded-2xl p-5 hover:border-nvidia/40 transition">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono uppercase tracking-wider text-gray-400">Ancho de Banda Agregado</span>
+                        <span class="w-2 h-2 rounded-full bg-nvidia"></span>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-bold font-mono text-white mb-1">1.6 Tb/s</div>
+                    <p class="text-xs text-gray-400">Doble puerto 800 Gb/s o enlace XDR único de ultra-densidad.</p>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 hover:border-cyanTech/40 transition">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono uppercase tracking-wider text-gray-400">Bus Interno Host</span>
+                        <span class="w-2 h-2 rounded-full bg-cyanTech"></span>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-bold font-mono text-white mb-1">PCIe Gen6 x16</div>
+                    <p class="text-xs text-gray-400">Señalización PAM4 a 64 GT/s por carril (~128 GB/s por sentido).</p>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 hover:border-nvidia/40 transition">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono uppercase tracking-wider text-gray-400">Latencia Hardware</span>
+                        <span class="w-2 h-2 rounded-full bg-nvidia"></span>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-bold font-mono text-white mb-1">&lt; 1 µs</div>
+                    <p class="text-xs text-gray-400">Conmutación de paquetes y control de congestión en silicio.</p>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 hover:border-cyanTech/40 transition">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono uppercase tracking-wider text-gray-400">Acceso Directo Memoria</span>
+                        <span class="w-2 h-2 rounded-full bg-cyanTech"></span>
+                    </div>
+                    <div class="text-xl sm:text-2xl font-bold font-mono text-white mb-1">GPUDirect RDMA</div>
+                    <p class="text-xs text-gray-400">Transferencia directa Red ↔ VRAM sin intervención de la CPU.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         3. SECCIÓN PRINCIPAL: VISOR 3D INTERACTIVO DEL PRODUCTO
+    ====================================================================== -->
+    <section id="modelo-3d" class="py-16 sm:py-24 border-b border-white/10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <!-- Cabecera de sección -->
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+                <div>
+                    <span class="text-xs font-mono uppercase tracking-widest text-nvidia font-semibold">01 • Inspección Espacial WebGL</span>
+                    <h2 class="text-2xl sm:text-3xl font-bold text-white mt-1">Modelo 3D Interactivo de la Placa</h2>
+                    <p class="text-sm text-gray-400 mt-1 max-w-2xl">
+                        Manipula la tarjeta en 360°, activa el <strong class="text-gray-200">Despiece 3D</strong> para observar los subsistemas ensamblados y selecciona los <strong class="text-gray-200">pines numerados (1–8)</strong> para analizar su función electrónica y lógica.
+                    </p>
+                </div>
+                <div class="text-xs font-mono text-gray-400 bg-graphite px-3.5 py-2 rounded-xl border border-white/10">
+                    Motor: Three.js r128 PBR • Factor HHHL
+                </div>
+            </div>
+
+            <!-- Marco tipo Laboratorio de Ingeniería -->
+            <div class="rounded-2xl border border-white/15 bg-graphite shadow-2xl overflow-hidden">
+                <!-- Barra Superior de Herramientas del Laboratorio -->
+                <div class="bg-[#0d0f13] border-b border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-red-500/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-nvidia"></span>
+                        <span class="ml-2 text-xs font-mono text-gray-300 font-semibold">CAD_INSPECTOR // CONNECTX9_SUPERNIC.GL</span>
+                    </div>
+
+                    <!-- Controles Superiores -->
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <button id="btn-autorotate" class="btn-ui active px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-200 flex items-center gap-1.5" title="Activar/Desactivar giro automático">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                            <span>Auto-giro</span>
+                        </button>
+                        <button id="btn-explode" class="btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-200 flex items-center gap-1.5" title="Separar piezas en el eje Z/X">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                            <span>Despiece 3D</span>
+                        </button>
+                        <button id="btn-labels" class="btn-ui active px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-200 flex items-center gap-1.5" title="Mostrar u ocultar marcadores 1-8">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+                            <span>Pines (1-8)</span>
+                        </button>
+                        <button id="btn-perf" class="btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-200 flex items-center gap-1.5" title="Alternar resolución de renderizado">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            <span id="perf-text">Modo Fluido</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Área Principal del Visor 3D + Panel Lateral de Diagnóstico -->
+                <div class="grid grid-cols-1 lg:grid-cols-12">
+                    <!-- Lienzo WebGL (8 columnas en desktop) -->
+                    <div class="lg:col-span-8 relative border-b lg:border-b-0 lg:border-r border-white/10">
+                        <div id="viewer-wrapper">
+                            <div id="canvas-container"></div>
+                            <div id="hotspots-layer" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
+
+                            <!-- Indicador de ayuda flotante -->
+                            <div class="absolute bottom-3 left-3 z-20 pointer-events-none">
+                                <span class="text-[11px] font-mono text-gray-400 bg-obsidian/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/10 inline-block">
+                                    Arrastrar: Rotar 360° • Rueda: Zoom • Clic en Pin (1–8): Inspeccionar
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Barra de Vistas Rápidas de Cámara -->
+                        <div class="bg-[#0d0f13] border-t border-white/10 px-3 py-2.5 flex items-center gap-1.5 overflow-x-auto">
+                            <span class="text-[11px] font-mono text-gray-500 uppercase px-2 shrink-0">Cámaras:</span>
+                            <button data-cam="overview" class="cam-btn btn-ui active px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">Vista General</button>
+                            <button data-cam="asic" class="cam-btn btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">ASIC SuperNIC</button>
+                            <button data-cam="osfp" class="cam-btn btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">Puertos OSFP 800G</button>
+                            <button data-cam="pcie" class="cam-btn btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">Bus PCIe Gen6</button>
+                            <button data-cam="vrm" class="cam-btn btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">Fases VRM</button>
+                            <button data-cam="back" class="cam-btn btn-ui px-3 py-1.5 rounded-lg text-xs font-medium border border-white/10 text-gray-300 whitespace-nowrap">Cara Trasera</button>
+                        </div>
+                    </div>
+
+                    <!-- Panel Lateral de Diagnóstico Técnico (4 columnas en desktop) -->
+                    <div class="lg:col-span-4 bg-[#0f1116] p-5 sm:p-6 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
+                                <span class="text-xs font-mono uppercase tracking-wider text-gray-400">Diagnóstico de Subsistema</span>
+                                <span class="text-xs font-mono text-nvidia">PIN <span id="diag-pin-num">01</span> / 08</span>
+                            </div>
+
+                            <!-- Encabezado del componente seleccionado -->
+                            <div class="flex items-start gap-3 mb-4">
+                                <div id="card-badge" class="w-9 h-9 rounded-xl bg-nvidia text-obsidian font-mono font-bold text-sm flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(118,185,0,0.4)]">
+                                    1
+                                </div>
+                                <div>
+                                    <p id="card-category" class="text-[11px] font-mono uppercase tracking-wider text-nvidia font-semibold">Procesador Principal</p>
+                                    <h3 id="card-title" class="text-lg font-bold text-white leading-snug">ASIC NVIDIA ConnectX-9 SuperNIC</h3>
+                                </div>
+                            </div>
+
+                            <!-- Descripción orientada a Fundamentos de Hardware -->
+                            <p id="card-desc" class="text-sm text-gray-300 leading-relaxed mb-5">
+                                Silicio expuesto con arquitectura optimizada para tráfico Este-Oeste en fábricas de IA. Ejecuta motores de red programables, GPUDirect RDMA, control de congestión adaptativo y cifrado en línea a velocidad de cable sin sobrecargar la CPU del servidor.
+                            </p>
+
+                            <!-- Métricas clave del componente -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 mb-6">
+                                <div class="bg-obsidian/80 border border-white/10 rounded-xl p-3.5">
+                                    <span id="spec-1-label" class="text-[11px] font-mono text-gray-400 block mb-0.5">Capacidad de Procesamiento</span>
+                                    <span id="spec-1" class="text-sm font-mono font-semibold text-white">Hasta 1.6 Tb/s agregados</span>
+                                </div>
+                                <div class="bg-obsidian/80 border border-white/10 rounded-xl p-3.5">
+                                    <span id="spec-2-label" class="text-[11px] font-mono text-gray-400 block mb-0.5">Protocolos / Aceleración</span>
+                                    <span id="spec-2" class="text-sm font-mono font-semibold text-cyanTech">RoCEv2 / InfiniBand XDR</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Selector rápido de los 8 pines -->
+                        <div class="pt-4 border-t border-white/10">
+                            <span class="text-[11px] font-mono text-gray-400 block mb-2.5">Navegación rápida de puntos de inspección:</span>
+                            <div id="pin-selector-grid" class="grid grid-cols-4 gap-2">
+                                <!-- Se genera dinámicamente con JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         4. SECCIÓN DIAGRAMA ANATÓMICO DE HARDWARE (FOTOGRAFÍA REAL ETIQUETADA)
+    ====================================================================== -->
+    <section id="anatomia-hardware" class="py-16 sm:py-24 bg-graphite/40 border-b border-white/10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="mb-10">
+                <span class="text-xs font-mono uppercase tracking-widest text-cyanTech font-semibold">02 • Ingeniería Física de la Placa</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white mt-1">Anatomía de Componentes y Subsistemas</h2>
+                <p class="text-sm text-gray-400 mt-1 max-w-3xl">
+                    Filtra por subsistema funcional para analizar los <strong class="text-gray-200">12 elementos físicos clave</strong> integrados en el circuito impreso (PCB multicapa de baja pérdida dieléctrica) de la NVIDIA ConnectX-9 SuperNIC.
+                </p>
+            </div>
+
+            <!-- Filtros interactivos de Subsistemas -->
+            <div class="flex flex-wrap gap-2 mb-8" id="anatomy-filters">
+                <button data-sub="all" class="anatomy-tab btn-ui active px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-white">
+                    Todos los Componentes (12)
+                </button>
+                <button data-sub="osfp" class="anatomy-tab btn-ui px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-gray-300">
+                    Interfaz Externa OSFP224
+                </button>
+                <button data-sub="asic" class="anatomy-tab btn-ui px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-gray-300">
+                    Núcleo de Procesamiento ASIC
+                </button>
+                <button data-sub="pcie" class="anatomy-tab btn-ui px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-gray-300">
+                    Bus Interno PCIe Gen6 x16
+                </button>
+                <button data-sub="vrm" class="anatomy-tab btn-ui px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-gray-300">
+                    Subsistema de Alimentación VRM
+                </button>
+                <button data-sub="telemetry" class="anatomy-tab btn-ui px-4 py-2 rounded-xl text-xs font-medium border border-white/10 text-gray-300">
+                    Telemetría y Soporte Mecánico
+                </button>
+            </div>
+
+            <!-- Contenedor Visual de la Imagen Real + Tarjetas Explicativas -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <!-- Fotografía etiquetada en alta calidad -->
+                <div class="lg:col-span-7 glass-card rounded-2xl p-3 sm:p-4 border border-white/15 shadow-2xl">
+                    <div class="relative rounded-xl overflow-hidden bg-obsidian border border-white/10">
+                        <img 
+                            src="Supernic.jpg" 
+                            alt="Diagrama anatómico de hardware de la tarjeta NVIDIA ConnectX-9 SuperNIC con 12 rótulos técnicos" 
+                            class="w-full h-auto object-contain block"
+                            onerror="this.onerror=null; this.src='https://placehold.co/1200x760/111317/e5e7eb?text=NVIDIA+ConnectX-9+SuperNIC+Hardware+Diagram';"
+                        />
+                    </div>
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-gray-400 px-1">
+                        <span>Vista Superior PCB • Distribución de Bloques Funcionales</span>
+                        <span class="text-nvidia">12 Elementos Identificados</span>
+                    </div>
+                </div>
+
+                <!-- Listado interactivo de los 12 rótulos -->
+                <div class="lg:col-span-5 space-y-2.5 max-h-[560px] overflow-y-auto pr-1" id="anatomy-cards-container">
+                    <!-- Rótulo 1 -->
+                    <div data-group="telemetry" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">1. Soporte PCIe (Bracket)</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-steel text-gray-300">Mecánica / Flujo Aire</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Chapa metálica perforada en formato HHHL (perfil bajo) que fija la tarjeta al chasis rack 1U/2U y canaliza el aire frío hacia las jaulas ópticas.</p>
+                    </div>
+
+                    <!-- Rótulo 2 -->
+                    <div data-group="osfp" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">2. Disipador de Puertos OSFP (Hasta 800 Gb/s)</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-nvidia/15 text-nvidia">Térmico</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Bloque superior de disipación térmica integrado sobre las jaulas que evacúa el calor generado por los transceptores ópticos láser de 800G.</p>
+                    </div>
+
+                    <!-- Rótulo 3 -->
+                    <div data-group="telemetry" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">3. Conector de Control</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyanTech/15 text-cyanTech">NC-SI / SMBus</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Interfaz de gestión fuera de banda hacia el controlador BMC del servidor para telemetría térmica, energética y diagnóstico remoto.</p>
+                    </div>
+
+                    <!-- Rótulo 4 -->
+                    <div data-group="asic" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">4. ASIC NVIDIA ConnectX-9 (Procesador de IA)</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-nvidia/15 text-nvidia">Núcleo Silicio</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Circuito integrado de aplicación específica con silicio expuesto (bare-die) que ejecuta motores RDMA, cifrado y control de congestión.</p>
+                    </div>
+
+                    <!-- Rótulo 5 -->
+                    <div data-group="asic" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">5. Memoria y Control</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-steel text-gray-300">Firmware / Buffers</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Memorias Flash SPI para almacenamiento del firmware seguro (Root of Trust) y controladores auxiliares de reloj y gestión interna.</p>
+                    </div>
+
+                    <!-- Rótulo 6 -->
+                    <div data-group="telemetry" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">6. Conector de Alimentación Auxiliar</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyanTech/15 text-cyanTech">Potencia / Sync</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Cabezal de alta densidad en el extremo posterior para suministro suplementario y sincronización de relojes de precisión (IEEE 1588 PTP).</p>
+                    </div>
+
+                    <!-- Rótulo 7 -->
+                    <div data-group="osfp" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">7. Doble Jaula OSFP224</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-nvidia/15 text-nvidia">Red 800G/1.6T</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Receptáculos blindados contra interferencias electromagnéticas (EMI) preparados para módulos ópticos o cables DAC con carriles de 224G PAM4.</p>
+                    </div>
+
+                    <!-- Rótulo 8 -->
+                    <div data-group="vrm" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">8. Condensadores de Filtrado</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-steel text-gray-300">Estabilidad DC</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Condensadores de desacoplo de baja ESR que absorben transitorios de corriente y eliminan el rizado eléctrico en los carriles de alimentación.</p>
+                    </div>
+
+                    <!-- Rótulo 9 -->
+                    <div data-group="pcie" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">9. Interfaz PCIe Gen 6 x16</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyanTech/15 text-cyanTech">Bus Sistema</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Conector edge dorado de 16 carriles bidireccionales a 64 GT/s (codificación PAM4 con corrección FEC de baja latencia) hacia la placa base.</p>
+                    </div>
+
+                    <!-- Rótulo 10 -->
+                    <div data-group="pcie" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">10. Componentes SMD y VRM</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-steel text-gray-300">Integridad Señal</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Componentes de montaje superficial (resistencias de terminación y condensadores de acoplamiento AC) que mantienen la impedancia diferencial.</p>
+                    </div>
+
+                    <!-- Rótulo 11 -->
+                    <div data-group="vrm" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">11. Fases de Alimentación</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-nvidia/15 text-nvidia">Inductores</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Inductores de potencia blindados de ferrita encargados de almacenar energía magnética y suavizar la corriente continua hacia el ASIC.</p>
+                    </div>
+
+                    <!-- Rótulo 12 -->
+                    <div data-group="vrm" class="anatomy-item glass-card rounded-xl p-3.5 border border-white/10 hover:border-nvidia/50 transition">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="text-sm font-bold text-white">12. Transistores de Regulación</h4>
+                            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-nvidia/15 text-nvidia">DrMOS</span>
+                        </div>
+                        <p class="text-xs text-gray-400 leading-relaxed">Etapas MOSFET integradas de conmutación ultrarrápida que reducen los +12V del bus PCIe al voltaje sub-voltio preciso del núcleo de silicio.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         5. SECCIÓN ARQUITECTURA Y FLUJO DE DATOS (NIC VS SUPERNIC + CALCULADORA)
+    ====================================================================== -->
+    <section id="flujo-rdma" class="py-16 sm:py-24 border-b border-white/10 tech-grid">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="mb-10">
+                <span class="text-xs font-mono uppercase tracking-widest text-nvidia font-semibold">03 • Arquitectura Von Neumann y E/S</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white mt-1">Flujo de Datos: NIC Tradicional vs. GPUDirect RDMA</h2>
+                <p class="text-sm text-gray-400 mt-1 max-w-3xl">
+                    Compara cómo viajan los paquetes desde la fibra óptica hasta la memoria de trabajo y comprueba matemáticamente el equilibrio entre la red externa y el bus PCIe Gen6 x16.
+                </p>
+            </div>
+
+            <!-- Comparativa Visual Interactiva de Flujo -->
+            <div class="glass-card rounded-2xl p-6 sm:p-8 border border-white/15 mb-10">
+                <div class="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-white/10">
+                    <div>
+                        <h3 class="text-lg font-bold text-white">Simulador de Trayectoria de Paquetes en el Servidor</h3>
+                        <p class="text-xs text-gray-400">Alterna entre ambos modos para observar el impacto en las interrupciones de CPU y la latencia.</p>
+                    </div>
+                    <div class="inline-flex rounded-xl bg-obsidian p-1 border border-white/10">
+                        <button id="mode-supernic" class="px-4 py-2 rounded-lg text-xs font-semibold bg-nvidia text-obsidian transition">
+                            Modo SuperNIC (GPUDirect RDMA)
+                        </button>
+                        <button id="mode-legacy" class="px-4 py-2 rounded-lg text-xs font-medium text-gray-400 hover:text-white transition">
+                            Modo NIC Tradicional (TCP/IP)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Diagrama de bloques dinámico -->
+                <div id="flow-diagram-box" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+                    <!-- Paso 1 -->
+                    <div class="bg-obsidian border border-white/10 rounded-xl p-4 relative">
+                        <span class="text-[10px] font-mono text-gray-400 block mb-1">PASO 01 • INTERFAZ ÓPTICA</span>
+                        <h4 class="text-sm font-bold text-white mb-1">Puertos OSFP224</h4>
+                        <p id="flow-step-1" class="text-xs text-gray-400">Recepción óptica a 800 Gb/s / 1.6 Tb/s mediante transceptores láser PAM4.</p>
+                    </div>
+
+                    <!-- Paso 2 -->
+                    <div id="flow-card-2" class="bg-obsidian border border-nvidia/50 rounded-xl p-4 relative">
+                        <span id="flow-tag-2" class="text-[10px] font-mono text-nvidia block mb-1">PASO 02 • DESCARGA SILICIO</span>
+                        <h4 id="flow-title-2" class="text-sm font-bold text-white mb-1">ASIC ConnectX-9</h4>
+                        <p id="flow-step-2" class="text-xs text-gray-300">Procesa cabeceras RoCEv2/InfiniBand por hardware y traduce direcciones de memoria RDMA.</p>
+                    </div>
+
+                    <!-- Paso 3 -->
+                    <div id="flow-card-3" class="bg-obsidian border border-cyanTech/50 rounded-xl p-4 relative">
+                        <span id="flow-tag-3" class="text-[10px] font-mono text-cyanTech block mb-1">PASO 03 • BYPASS DE CPU</span>
+                        <h4 id="flow-title-3" class="text-sm font-bold text-white mb-1">Bus PCIe Gen6 x16</h4>
+                        <p id="flow-step-3" class="text-xs text-gray-300">Transacción DMA directa punto a punto (Peer-to-Peer) sin generar interrupciones IRQ a la CPU.</p>
+                    </div>
+
+                    <!-- Paso 4 -->
+                    <div id="flow-card-4" class="bg-obsidian border border-nvidia/50 rounded-xl p-4 relative">
+                        <span id="flow-tag-4" class="text-[10px] font-mono text-nvidia block mb-1">PASO 04 • DESTINO FINAL</span>
+                        <h4 id="flow-title-4" class="text-sm font-bold text-white mb-1">Memoria VRAM de GPU</h4>
+                        <p id="flow-step-4" class="text-xs text-gray-300">Los tensores aterrizan directamente en la HBM de la GPU lista para cómputo de IA (&lt; 1 µs).</p>
+                    </div>
+                </div>
+
+                <!-- Indicadores de rendimiento del modo seleccionado -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6 pt-6 border-t border-white/10">
+                    <div class="bg-obsidian/60 rounded-xl p-3.5 border border-white/5">
+                        <span class="text-[11px] font-mono text-gray-400 block">Uso de CPU Anfitriona</span>
+                        <span id="metric-cpu" class="text-base font-mono font-bold text-nvidia">~ 0% (Zero-Copy Hardware)</span>
+                    </div>
+                    <div class="bg-obsidian/60 rounded-xl p-3.5 border border-white/5">
+                        <span class="text-[11px] font-mono text-gray-400 block">Copias en Memoria RAM</span>
+                        <span id="metric-ram" class="text-base font-mono font-bold text-cyanTech">0 copias (Directo a VRAM)</span>
+                    </div>
+                    <div class="bg-obsidian/60 rounded-xl p-3.5 border border-white/5">
+                        <span class="text-[11px] font-mono text-gray-400 block">Estado del Sistema a 800G</span>
+                        <span id="metric-status" class="text-base font-mono font-bold text-white">Óptimo • Sin cuello de botella</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Calculadora Interactiva de Ancho de Banda y Unidades (ASIR) -->
+            <div class="glass-card rounded-2xl p-6 sm:p-8 border border-white/15">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 mb-6 border-b border-white/10">
+                    <div>
+                        <span class="text-[11px] font-mono uppercase tracking-wider text-cyanTech">Laboratorio Matemático • Rigor de Unidades</span>
+                        <h3 class="text-lg sm:text-xl font-bold text-white mt-0.5">Calculadora de Conversión (Gb/s vs GB/s vs GiB/s) y Equilibrio PCIe</h3>
+                        <p class="text-xs text-gray-400 mt-1">
+                            Selecciona una tasa de enlace de red para verificar la diferencia entre prefijos decimales (SI) y binarios (IEC), y comprobar si el bus <span class="font-mono text-gray-200">PCIe Gen6 x16</span> absorbe el tráfico.
+                        </p>
+                    </div>
+
+                    <!-- Selector de velocidad de red -->
+                    <div class="flex flex-wrap gap-2" id="calc-presets">
+                        <button data-gbps="400" class="calc-btn btn-ui px-3.5 py-2 rounded-xl text-xs font-mono border border-white/10 text-gray-300">400 Gb/s (CX-7)</button>
+                        <button data-gbps="800" class="calc-btn btn-ui active px-3.5 py-2 rounded-xl text-xs font-mono border border-white/10 text-white">800 Gb/s (1 Puerto)</button>
+                        <button data-gbps="1600" class="calc-btn btn-ui px-3.5 py-2 rounded-xl text-xs font-mono border border-white/10 text-gray-300">1.6 Tb/s (Dual 800G)</button>
+                    </div>
+                </div>
+
+                <!-- Resultados de cálculo en tiempo real -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div class="bg-obsidian rounded-xl p-4 border border-white/10">
+                        <span class="text-[11px] font-mono text-gray-400 block mb-1">Tasa Nominal de Red (Bits)</span>
+                        <div id="calc-bits" class="text-2xl font-mono font-bold text-white">800 Gb/s</div>
+                        <span class="text-[11px] text-gray-500 font-mono">800 × 10⁹ bits/segundo</span>
+                    </div>
+
+                    <div class="bg-obsidian rounded-xl p-4 border border-white/10">
+                        <span class="text-[11px] font-mono text-gray-400 block mb-1">Tasa Decimal (Bytes SI)</span>
+                        <div id="calc-gb" class="text-2xl font-mono font-bold text-nvidia">100.00 GB/s</div>
+                        <span class="text-[11px] text-gray-500 font-mono">Fórmula: Gb/s ÷ 8</span>
+                    </div>
+
+                    <div class="bg-obsidian rounded-xl p-4 border border-white/10">
+                        <span class="text-[11px] font-mono text-gray-400 block mb-1">Tasa Binaria (Bytes IEC)</span>
+                        <div id="calc-gib" class="text-2xl font-mono font-bold text-cyanTech">93.13 GiB/s</div>
+                        <span class="text-[11px] text-gray-500 font-mono">Fórmula: (GB/s × 10⁹) ÷ 2³⁰</span>
+                    </div>
+
+                    <div class="bg-obsidian rounded-xl p-4 border border-white/10">
+                        <span class="text-[11px] font-mono text-gray-400 block mb-1">Bus PCIe Gen6 x16 (Unidir.)</span>
+                        <div class="text-2xl font-mono font-bold text-white">128.00 GB/s</div>
+                        <span class="text-[11px] text-gray-500 font-mono">256 GB/s Full-Duplex</span>
+                    </div>
+                </div>
+
+                <!-- Diagnóstico de ingeniería del cálculo -->
+                <div id="calc-diagnosis" class="bg-obsidian/90 border border-nvidia/30 rounded-xl p-4 text-xs sm:text-sm text-gray-300 leading-relaxed">
+                    <strong class="text-nvidia font-mono">[ANÁLISIS DE EQUILIBRIO]:</strong> Un enlace de <span class="font-mono text-white">800 Gb/s</span> equivale a <span class="font-mono text-white">100 GB/s</span> (<span class="font-mono text-cyanTech">93.13 GiB/s</span>) por sentido. Dado que la interfaz <span class="font-mono text-white">PCIe Gen6 x16</span> ofrece hasta <span class="font-mono text-white">128 GB/s</span> unidireccionales (tras descontar sobrecarga de codificación PAM4/FLIT queda en ~121 GB/s útiles), el bus interno soporta el tráfico completo de red sin saturarse.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         6. SECCIÓN ESPECIFICACIONES TÉCNICAS Y TABLA COMPARATIVA GENERACIONAL
+    ====================================================================== -->
+    <section id="especificaciones" class="py-16 sm:py-24 bg-graphite/30 border-b border-white/10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="mb-10">
+                <span class="text-xs font-mono uppercase tracking-widest text-cyanTech font-semibold">04 • Ficha Técnica de Ingeniería</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white mt-1">Especificaciones Oficiales por Subsistema</h2>
+                <p class="text-sm text-gray-400 mt-1">Parámetros extraídos de la documentación técnica oficial de NVIDIA Networking.</p>
+            </div>
+
+            <!-- Pestañas de Especificaciones -->
+            <div class="glass-card rounded-2xl border border-white/15 overflow-hidden mb-16">
+                <div class="flex border-b border-white/10 bg-obsidian/70 overflow-x-auto" id="spec-tabs">
+                    <button data-tab="net" class="spec-tab-btn px-5 py-3.5 text-xs sm:text-sm font-semibold text-nvidia border-b-2 border-nvidia whitespace-nowrap">
+                        Interfaz de Red
+                    </button>
+                    <button data-tab="host" class="spec-tab-btn px-5 py-3.5 text-xs sm:text-sm font-medium text-gray-400 hover:text-white border-b-2 border-transparent whitespace-nowrap">
+                        Interfaz Host PCIe
+                    </button>
+                    <button data-tab="accel" class="spec-tab-btn px-5 py-3.5 text-xs sm:text-sm font-medium text-gray-400 hover:text-white border-b-2 border-transparent whitespace-nowrap">
+                        Aceleración Hardware y Seguridad
+                    </button>
+                    <button data-tab="mech" class="spec-tab-btn px-5 py-3.5 text-xs sm:text-sm font-medium text-gray-400 hover:text-white border-b-2 border-transparent whitespace-nowrap">
+                        Requisitos Térmicos y Mecánicos
+                    </button>
+                </div>
+
+                <!-- Contenido de pestañas -->
+                <div class="p-6 sm:p-8">
+                    <!-- Tab 1: Interfaz de Red -->
+                    <div id="tab-net" class="spec-panel grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="space-y-4">
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Estándares de Red Soportados</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">IEEE 802.3 Ethernet (hasta 800GbE) e InfiniBand XDR / NDR</span>
+                            </div>
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Configuración de Puertos Físicos</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">Doble jaula OSFP224 (2× 800 Gb/s) o puerto único de 1.6 Tb/s</span>
+                            </div>
+                            <div>
+                                <span class="text-xs font-mono text-gray-400 block">Modulación SerDes</span>
+                                <span class="text-sm sm:text-base font-semibold text-cyanTech">Carriles eléctricos de 200G / 224G PAM4 de ultra-baja tasa de error (BER)</span>
+                            </div>
+                        </div>
+                        <div class="bg-obsidian/80 rounded-xl p-5 border border-white/10 flex flex-col justify-center">
+                            <h4 class="text-sm font-bold text-white mb-2">Adaptabilidad de Medios Físicos</h4>
+                            <p class="text-xs sm:text-sm text-gray-400 leading-relaxed">
+                                Compatible con transceptores ópticos multimodo/monomodo (DR8, 2×FR4), cables ópticos activos (AOC) y cables de cobre de conexión directa (DAC / ACC) para interconexiones intra-rack de latencia mínima.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Interfaz Host PCIe -->
+                    <div id="tab-host" class="spec-panel hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="space-y-4">
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Estándar del Bus de Expansión</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">PCI Express 6.0 x16 (retrocompatible con Gen5 / Gen4)</span>
+                            </div>
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Velocidad de Señalización por Carril</span>
+                                <span class="text-sm sm:text-base font-semibold text-cyanTech">64 GT/s (Gigatransferencias/segundo) mediante codificación PAM4</span>
+                            </div>
+                            <div>
+                                <span class="text-xs font-mono text-gray-400 block">Modo FLIT y Corrección FEC</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">Transmisión en paquetes de tamaño fijo (FLIT) con FEC ligero en silicio</span>
+                            </div>
+                        </div>
+                        <div class="bg-obsidian/80 rounded-xl p-5 border border-white/10 flex flex-col justify-center">
+                            <h4 class="text-sm font-bold text-white mb-2">Arquitectura Multi-Host / Socket Direct</h4>
+                            <p class="text-xs sm:text-sm text-gray-400 leading-relaxed">
+                                Soporta conexión directa a múltiples procesadores o GPUs mediante enlaces auxiliares PCIe, evitando que el tráfico de red cruce los buses internos inter-socket (UPI / Infinity Fabric) de la placa base.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Tab 3: Aceleración Hardware y Seguridad -->
+                    <div id="tab-accel" class="spec-panel hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="space-y-4">
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Motores RDMA y Colectivos IA</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">RoCEv2, GPUDirect RDMA, GPUDirect Storage y NVIDIA SHARP</span>
+                            </div>
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Control de Congestión Programable</span>
+                                <span class="text-sm sm:text-base font-semibold text-nvidia">Enrutamiento adaptativo y telemetría hardware de alta precisión</span>
+                            </div>
+                            <div>
+                                <span class="text-xs font-mono text-gray-400 block">Cifrado en Línea a Velocidad de Cable</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">IPsec, TLS y MACsec AES-GCM-256 sin penalización de latencia</span>
+                            </div>
+                        </div>
+                        <div class="bg-obsidian/80 rounded-xl p-5 border border-white/10 flex flex-col justify-center">
+                            <h4 class="text-sm font-bold text-white mb-2">Seguridad Hardware (Root of Trust)</h4>
+                            <p class="text-xs sm:text-sm text-gray-400 leading-relaxed">
+                                Arranque seguro verificado criptográficamente en silicio, aislamiento multitenant mediante SR-IOV y protección frente a manipulación de firmware en centros de datos compartidos.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Tab 4: Requisitos Térmicos y Mecánicos -->
+                    <div id="tab-mech" class="spec-panel hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="space-y-4">
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Factores de Forma Disponibles</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">PCIe HHHL (Half-Height, Half-Length) y OCP NIC 3.0 SFF</span>
+                            </div>
+                            <div class="border-b border-white/10 pb-3">
+                                <span class="text-xs font-mono text-gray-400 block">Sistema de Refrigeración</span>
+                                <span class="text-sm sm:text-base font-semibold text-amber-400">Pasiva (requiere flujo de aire forzado de servidor rack: 300–500+ LFM)</span>
+                            </div>
+                            <div>
+                                <span class="text-xs font-mono text-gray-400 block">Entorno Operativo y Consumo</span>
+                                <span class="text-sm sm:text-base font-semibold text-white">0 °C a 55 °C ambiente • Alimentación +12V vía ranura PCIe y conector aux.</span>
+                            </div>
+                        </div>
+                        <div class="bg-obsidian/80 rounded-xl p-5 border border-amber-500/30 flex flex-col justify-center">
+                            <h4 class="text-sm font-bold text-amber-400 mb-2">Restricción Crítica de Despliegue</h4>
+                            <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">
+                                Al carecer de ventilador propio (refrigeración pasiva), instalar esta tarjeta en un PC de escritorio convencional provocaría un apagado térmico inmediato del ASIC y de los transceptores ópticos OSFP.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabla Comparativa Generacional -->
+            <div id="comparativa" class="pt-4">
+                <div class="mb-6">
+                    <span class="text-xs font-mono uppercase tracking-widest text-nvidia font-semibold">05 • Evolución Tecnológica</span>
+                    <h3 class="text-xl sm:text-2xl font-bold text-white mt-1">Tabla Comparativa Generacional de Arquitectura</h3>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-white/15 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-obsidian border-b border-white/10 text-xs font-mono uppercase text-gray-400">
+                                    <th class="py-4 px-5">Parámetro Técnico</th>
+                                    <th class="py-4 px-5">NIC Convencional (100GbE)</th>
+                                    <th class="py-4 px-5">NVIDIA ConnectX-7 (Gen Anterior)</th>
+                                    <th class="py-4 px-5 text-nvidia bg-nvidia/5 border-l border-nvidia/20">NVIDIA ConnectX-9 SuperNIC</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-white/10 text-xs sm:text-sm">
+                                <tr class="hover:bg-white/[0.02]">
+                                    <td class="py-3.5 px-5 font-semibold text-gray-200">Ancho de Banda Máximo</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-400">100 Gb/s (12.5 GB/s)</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-300">400 Gb/s (50 GB/s)</td>
+                                    <td class="py-3.5 px-5 font-mono font-bold text-white bg-nvidia/5 border-l border-nvidia/20">800 Gb/s – 1.6 Tb/s (200 GB/s)</td>
+                                </tr>
+                                <tr class="hover:bg-white/[0.02]">
+                                    <td class="py-3.5 px-5 font-semibold text-gray-200">Interfaz Bus Host</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-400">PCIe Gen3 / Gen4 x16</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-300">PCIe Gen5 x16 (32 GT/s NRZ)</td>
+                                    <td class="py-3.5 px-5 font-mono font-bold text-cyanTech bg-nvidia/5 border-l border-nvidia/20">PCIe Gen6 x16 (64 GT/s PAM4)</td>
+                                </tr>
+                                <tr class="hover:bg-white/[0.02]">
+                                    <td class="py-3.5 px-5 font-semibold text-gray-200">Conectores Externos</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-400">QSFP28 (4× 25G)</td>
+                                    <td class="py-3.5 px-5 font-mono text-gray-300">OSFP / QSFP112 (4× 100G)</td>
+                                    <td class="py-3.5 px-5 font-mono font-semibold text-white bg-nvidia/5 border-l border-nvidia/20">Doble OSFP224 (8× 200G PAM4)</td>
+                                </tr>
+                                <tr class="hover:bg-white/[0.02]">
+                                    <td class="py-3.5 px-5 font-semibold text-gray-200">Aceleración IA / RDMA</td>
+                                    <td class="py-3.5 px-5 text-gray-400">Básica o nula (carga en CPU)</td>
+                                    <td class="py-3.5 px-5 text-gray-300">RoCEv2, GPUDirect RDMA, SHARP v3</td>
+                                    <td class="py-3.5 px-5 text-gray-200 bg-nvidia/5 border-l border-nvidia/20">SuperNIC: RoCEv2 avanzado, Congestión adaptativa IA</td>
+                                </tr>
+                                <tr class="hover:bg-white/[0.02]">
+                                    <td class="py-3.5 px-5 font-semibold text-gray-200">Entorno de Despliegue</td>
+                                    <td class="py-3.5 px-5 text-gray-400">Servidores web / empresa estándar</td>
+                                    <td class="py-3.5 px-5 text-gray-300">Clústeres Hopper (H100 / H200)</td>
+                                    <td class="py-3.5 px-5 text-white font-medium bg-nvidia/5 border-l border-nvidia/20">Fábricas de IA (Blackwell / Rubin)</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         7. PIE DE PÁGINA ACADÉMICO
+    ====================================================================== -->
+    <footer class="bg-obsidian py-12 text-xs text-gray-400">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 pb-8 border-b border-white/10">
+                <div>
+                    <div class="flex items-center gap-2.5 mb-3">
+                        <div class="w-2 h-5 bg-nvidia rounded-sm"></div>
+                        <span class="font-bold text-white text-sm">Fundamentos de Hardware • 1º ASIR</span>
+                    </div>
+                    <p class="leading-relaxed max-w-md text-gray-400">
+                        Material de apoyo visual e interactivo para la exposición técnica de arquitectura de sistemas y subsistemas de Entrada/Salida y comunicaciones de alto rendimiento.
+                    </p>
+                </div>
+
+                <div>
+                    <h4 class="font-mono uppercase tracking-wider text-gray-300 font-semibold mb-3">Referencias Técnicas Oficiales</h4>
+                    <ul class="space-y-1.5 font-mono text-[11px]">
+                        <li>• <a href="https://resources.nvidia.com/en-us-accelerated-networking-resource-library/connectx-9-supernic-datasheet" target="_blank" rel="noopener noreferrer" class="hover:text-nvidia transition underline decoration-white/20">NVIDIA ConnectX-9 SuperNIC Official Datasheet</a></li>
+                        <li>• <a href="https://networking-docs.nvidia.com/connectx9hw/introduction" target="_blank" rel="noopener noreferrer" class="hover:text-nvidia transition underline decoration-white/20">NVIDIA ConnectX-9 Hardware User Manual (Docs)</a></li>
+                        <li>• <span class="text-gray-500">Estándares: PCI-SIG (PCIe 6.0 Base Spec) • IEEE 802.3 (Ethernet) • IBTA (InfiniBand)</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-mono text-gray-500">
+                <span>Ficha de Ingeniería Interactivo • Arquitectura de Computadores</span>
+                <span>Renderizado 3D WebGL (Three.js) + Diseño Responsivo</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- =====================================================================
+         LÓGICA JAVASCRIPT (VISOR 3D + INTERACTIVIDAD DE EXPOSICIÓN)
+    ====================================================================== -->
+    <script>
+        // ---------------------------------------------------------------------
+        // A. NAVEGACIÓN MÓVIL
+        // ---------------------------------------------------------------------
+        const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+        const mobileMenu = document.getElementById('mobile-menu');
+        mobileMenuBtn.addEventListener('click', () => {
+            mobileMenu.classList.toggle('hidden');
+        });
+        mobileMenu.querySelectorAll('a').forEach(link => {
+            link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
+        });
+
+        // ---------------------------------------------------------------------
+        // B. FILTRO DE DIAGRAMA ANATÓMICO DE HARDWARE
+        // ---------------------------------------------------------------------
+        const anatomyTabs = document.querySelectorAll('.anatomy-tab');
+        const anatomyItems = document.querySelectorAll('.anatomy-item');
+
+        anatomyTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                anatomyTabs.forEach(t => {
+                    t.classList.remove('active', 'text-white');
+                    t.classList.add('text-gray-300');
+                });
+                tab.classList.add('active', 'text-white');
+                tab.classList.remove('text-gray-300');
+
+                const filter = tab.getAttribute('data-sub');
+                anatomyItems.forEach(item => {
+                    if (filter === 'all' || item.getAttribute('data-group') === filter) {
+                        item.classList.remove('hidden');
+                    } else {
+                        item.classList.add('hidden');
+                    }
+                });
+            });
+        });
+
+        // ---------------------------------------------------------------------
+        // C. SIMULADOR DE FLUJO DE DATOS (SUPERNIC VS NIC TRADICIONAL)
+        // ---------------------------------------------------------------------
+        const btnModeSuper = document.getElementById('mode-supernic');
+        const btnModeLegacy = document.getElementById('mode-legacy');
+
+        btnModeSuper.addEventListener('click', () => {
+            btnModeSuper.className = 'px-4 py-2 rounded-lg text-xs font-semibold bg-nvidia text-obsidian transition';
+            btnModeLegacy.className = 'px-4 py-2 rounded-lg text-xs font-medium text-gray-400 hover:text-white transition';
+
+            document.getElementById('flow-step-1').textContent = 'Recepción óptica a 800 Gb/s / 1.6 Tb/s mediante transceptores láser PAM4.';
+            
+            document.getElementById('flow-card-2').className = 'bg-obsidian border border-nvidia/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-2').className = 'text-[10px] font-mono text-nvidia block mb-1';
+            document.getElementById('flow-tag-2').textContent = 'PASO 02 • DESCARGA SILICIO';
+            document.getElementById('flow-title-2').textContent = 'ASIC ConnectX-9';
+            document.getElementById('flow-step-2').textContent = 'Procesa cabeceras RoCEv2/InfiniBand por hardware y traduce direcciones de memoria RDMA.';
+
+            document.getElementById('flow-card-3').className = 'bg-obsidian border border-cyanTech/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-3').className = 'text-[10px] font-mono text-cyanTech block mb-1';
+            document.getElementById('flow-tag-3').textContent = 'PASO 03 • BYPASS DE CPU';
+            document.getElementById('flow-title-3').textContent = 'Bus PCIe Gen6 x16';
+            document.getElementById('flow-step-3').textContent = 'Transacción DMA directa punto a punto (Peer-to-Peer) sin generar interrupciones IRQ a la CPU.';
+
+            document.getElementById('flow-card-4').className = 'bg-obsidian border border-nvidia/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-4').className = 'text-[10px] font-mono text-nvidia block mb-1';
+            document.getElementById('flow-tag-4').textContent = 'PASO 04 • DESTINO FINAL';
+            document.getElementById('flow-title-4').textContent = 'Memoria VRAM de GPU';
+            document.getElementById('flow-step-4').textContent = 'Los tensores aterrizan directamente en la HBM de la GPU lista para cómputo de IA (< 1 µs).';
+
+            document.getElementById('metric-cpu').className = 'text-base font-mono font-bold text-nvidia';
+            document.getElementById('metric-cpu').textContent = '~ 0% (Zero-Copy Hardware)';
+            document.getElementById('metric-ram').className = 'text-base font-mono font-bold text-cyanTech';
+            document.getElementById('metric-ram').textContent = '0 copias (Directo a VRAM)';
+            document.getElementById('metric-status').className = 'text-base font-mono font-bold text-white';
+            document.getElementById('metric-status').textContent = 'Óptimo • Sin cuello de botella';
+        });
+
+        btnModeLegacy.addEventListener('click', () => {
+            btnModeLegacy.className = 'px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-obsidian transition';
+            btnModeSuper.className = 'px-4 py-2 rounded-lg text-xs font-medium text-gray-400 hover:text-white transition';
+
+            document.getElementById('flow-step-1').textContent = 'Entrada de tramas Ethernet estándar hacia el buffer interno de la tarjeta.';
+
+            document.getElementById('flow-card-2').className = 'bg-obsidian border border-amber-500/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-2').className = 'text-[10px] font-mono text-amber-400 block mb-1';
+            document.getElementById('flow-tag-2').textContent = 'PASO 02 • INTERRUPCIÓN IRQ';
+            document.getElementById('flow-title-2').textContent = 'Copia a RAM del Sistema';
+            document.getElementById('flow-step-2').textContent = 'La NIC genera miles de interrupciones por segundo y copia datos a la memoria RAM principal.';
+
+            document.getElementById('flow-card-3').className = 'bg-obsidian border border-red-500/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-3').className = 'text-[10px] font-mono text-red-400 block mb-1';
+            document.getElementById('flow-tag-3').textContent = 'PASO 03 • CUELLO DE BOTELLA';
+            document.getElementById('flow-title-3').textContent = 'Procesamiento en CPU';
+            document.getElementById('flow-step-3').textContent = 'Los núcleos de la CPU deben procesar la pila TCP/IP del sistema operativo y reordenar paquetes.';
+
+            document.getElementById('flow-card-4').className = 'bg-obsidian border border-amber-500/50 rounded-xl p-4 relative';
+            document.getElementById('flow-tag-4').className = 'text-[10px] font-mono text-amber-400 block mb-1';
+            document.getElementById('flow-tag-4').textContent = 'PASO 04 • SEGUNDA COPIA';
+            document.getElementById('flow-title-4').textContent = 'RAM → PCIe → GPU';
+            document.getElementById('flow-step-4').textContent = 'La CPU coordina una segunda transferencia desde la RAM hacia la GPU, disparando la latencia.';
+
+            document.getElementById('metric-cpu').className = 'text-base font-mono font-bold text-red-400';
+            document.getElementById('metric-cpu').textContent = '100% Saturada por IRQ/TCP';
+            document.getElementById('metric-ram').className = 'text-base font-mono font-bold text-amber-400';
+            document.getElementById('metric-ram').textContent = 'Doble copia (NIC→RAM→GPU)';
+            document.getElementById('metric-status').className = 'text-base font-mono font-bold text-red-400';
+            document.getElementById('metric-status').textContent = 'Colapso • GPU infrautilizada';
+        });
+
+        // ---------------------------------------------------------------------
+        // D. CALCULADORA DE ANCHO DE BANDA Y CONVERSIÓN DE UNIDADES
+        // ---------------------------------------------------------------------
+        const calcBtns = document.querySelectorAll('.calc-btn');
+        calcBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                calcBtns.forEach(b => {
+                    b.classList.remove('active', 'text-white');
+                    b.classList.add('text-gray-300');
+                });
+                btn.classList.add('active', 'text-white');
+                btn.classList.remove('text-gray-300');
+
+                const gbps = parseFloat(btn.getAttribute('data-gbps'));
+                const gb = gbps / 8;
+                const gib = (gb * 1e9) / Math.pow(1024, 3);
+
+                document.getElementById('calc-bits').textContent = gbps === 1600 ? '1.6 Tb/s' : `${gbps} Gb/s`;
+                document.getElementById('calc-gb').textContent = `${gb.toFixed(2)} GB/s`;
+                document.getElementById('calc-gib').textContent = `${gib.toFixed(2)} GiB/s`;
+
+                const diagEl = document.getElementById('calc-diagnosis');
+                if (gbps === 400) {
+                    diagEl.innerHTML = `<strong class="text-nvidia font-mono">[ANÁLISIS DE EQUILIBRIO]:</strong> A <span class="font-mono text-white">400 Gb/s</span> (<span class="font-mono text-white">50.00 GB/s</span> = <span class="font-mono text-cyanTech">46.57 GiB/s</span>), incluso un bus PCIe Gen5 x16 (~64 GB/s) es suficiente. La ConnectX-9 opera aquí con enorme holgura térmica y de bus.`;
+                } else if (gbps === 800) {
+                    diagEl.innerHTML = `<strong class="text-nvidia font-mono">[ANÁLISIS DE EQUILIBRIO]:</strong> Un enlace de <span class="font-mono text-white">800 Gb/s</span> equivale a <span class="font-mono text-white">100.00 GB/s</span> (<span class="font-mono text-cyanTech">93.13 GiB/s</span>) por sentido. Dado que la interfaz <span class="font-mono text-white">PCIe Gen6 x16</span> ofrece hasta <span class="font-mono text-white">128 GB/s</span> unidireccionales (~121 GB/s efectivos), el bus interno soporta el tráfico completo de red sin saturarse.`;
+                } else {
+                    diagEl.innerHTML = `<strong class="text-cyanTech font-mono">[ANÁLISIS DE EQUILIBRIO — 1.6 Tb/s]:</strong> A <span class="font-mono text-white">1.6 Tb/s</span> (<span class="font-mono text-white">200.00 GB/s</span> = <span class="font-mono text-cyanTech">186.26 GiB/s</span>) en transmisión simultánea, una sola ranura PCIe Gen6 x16 (128 GB/s por sentido) se saturaría si ambos puertos transmiten al 100% en la misma dirección; por ello, las variantes 1.6T usan arquitectura <span class="font-mono text-white">Socket Direct (doble conexión x16)</span> o tráfico bidireccional simétrico (256 GB/s agregados).`;
+                }
+            });
+        });
+
+        // ---------------------------------------------------------------------
+        // E. PESTAÑAS DE ESPECIFICACIONES TÉCNICAS
+        // ---------------------------------------------------------------------
+        const specTabBtns = document.querySelectorAll('.spec-tab-btn');
+        const specPanels = document.querySelectorAll('.spec-panel');
+
+        specTabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                specTabBtns.forEach(b => {
+                    b.classList.remove('text-nvidia', 'border-nvidia', 'font-semibold');
+                    b.classList.add('text-gray-400', 'border-transparent', 'font-medium');
+                });
+                btn.classList.add('text-nvidia', 'border-nvidia', 'font-semibold');
+                btn.classList.remove('text-gray-400', 'border-transparent', 'font-medium');
+
+                const target = btn.getAttribute('data-tab');
+                specPanels.forEach(panel => {
+                    if (panel.id === `tab-${target}`) {
+                        panel.classList.remove('hidden');
+                    } else {
+                        panel.classList.add('hidden');
+                    }
+                });
+            });
+        });
+
+        // =====================================================================
+        // F. VISOR 3D INTERACTIVO EN THREE.JS r128
+        // =====================================================================
+        const HOTSPOTS_DATA = [
+            {
+                id: 1,
+                category: "Procesador Principal",
+                title: "ASIC NVIDIA ConnectX-9 SuperNIC",
+                desc: "Silicio expuesto con arquitectura optimizada para tráfico Este-Oeste en fábricas de IA. Ejecuta motores de red programables, GPUDirect RDMA, control de congestión adaptativo y cifrado en línea a velocidad de cable.",
+                spec1Label: "Capacidad de Procesamiento",
+                spec1: "Hasta 1.6 Tb/s agregados",
+                spec2Label: "Protocolos / Aceleración",
+                spec2: "RoCEv2 / InfiniBand XDR",
+                pos: new THREE.Vector3(3.1, 0.65, 0.35),
+                camPos: new THREE.Vector3(3.2, 2.2, 6.8),
+                camTarget: new THREE.Vector3(3.1, 0.3, 0)
+            },
+            {
+                id: 2,
+                category: "Interfaz Óptica / Cobre",
+                title: "Jaulas Blindadas OSFP224 (800G)",
+                desc: "Doble receptáculo blindado electromagnéticamente para transceptores ópticos o cables DAC/ACC de ultra alta densidad. Incorpora disipación superior integrada para módulos ópticos láser de alta potencia.",
+                spec1Label: "Formato de Puertos",
+                spec1: "2x OSFP / OSFP224",
+                spec2Label: "Arquitectura SerDes",
+                spec2: "8 carriles x 200G/224G PAM4",
+                pos: new THREE.Vector3(-4.6, 1.35, 0.95),
+                camPos: new THREE.Vector3(-5.8, 3.4, 7.8),
+                camTarget: new THREE.Vector3(-4.4, 0.8, 0.4)
+            },
+            {
+                id: 3,
+                category: "Interfaz del Servidor",
+                title: "Conector Edge PCIe Gen6 x16",
+                desc: "Bus de expansión de 16 carriles con señalización PAM4 de 64 GT/s por carril y modo FLIT. Duplica el ancho de banda de PCIe Gen5 para alimentar GPUs NVIDIA Blackwell y Rubin sin cuellos de botella.",
+                spec1Label: "Estándar de Bus",
+                spec1: "PCIe 6.0 x16 (PAM4 64 GT/s)",
+                spec2Label: "Ancho de Banda Teórico",
+                spec2: "128 GB/s unidir. / 256 GB/s bi.",
+                pos: new THREE.Vector3(0.4, -3.55, 0.15),
+                camPos: new THREE.Vector3(0.4, -4.5, 7.2),
+                camTarget: new THREE.Vector3(0.4, -3.0, 0)
+            },
+            {
+                id: 4,
+                category: "Regulación de Energía",
+                title: "Fases VRM e Inductores de Potencia",
+                desc: "Etapas de conversión DC-DC multifase de alta eficiencia con inductores blindados de ferrita y transistores DrMOS. Reducen los +12V del bus al voltaje sub-voltio estable bajo picos repentinos de cómputo de IA.",
+                spec1Label: "Topología Eléctrica",
+                spec1: "Regulación Multifase DrMOS",
+                spec2Label: "Estabilidad Térmica",
+                spec2: "Inductores de ferrita baja pérdida",
+                pos: new THREE.Vector3(6.0, -0.5, 0.45),
+                camPos: new THREE.Vector3(6.5, 1.2, 6.4),
+                camTarget: new THREE.Vector3(5.8, -0.3, 0)
+            },
+            {
+                id: 5,
+                category: "Soporte Mecánico",
+                title: "Bracket PCIe Perfil Bajo (HHHL)",
+                desc: "Chapa de acero inoxidable perforada (Half-Height, Half-Length) diseñada para servidores rack 1U/2U. Sus ranuras maximizan el flujo de aire forzado a través de las jaulas OSFP.",
+                spec1Label: "Factor de Forma",
+                spec1: "HHHL Estándar de Servidor",
+                spec2Label: "Refrigeración",
+                spec2: "Pasiva por flujo forzado (LFM)",
+                pos: new THREE.Vector3(-8.45, 0.2, 0.6),
+                camPos: new THREE.Vector3(-11.2, 2.2, 7.2),
+                camTarget: new THREE.Vector3(-7.6, 0.2, 0.3)
+            },
+            {
+                id: 6,
+                category: "Gestión y Telemetría",
+                title: "Conectores Auxiliares NC-SI / SMBus",
+                desc: "Puertos superiores de banda lateral que permiten al controlador BMC del servidor monitorizar temperaturas, consumo energético y estado de enlaces en tiempo real, incluso con el sistema operativo apagado.",
+                spec1Label: "Protocolos Gestión",
+                spec1: "NC-SI / MCTP sobre SMBus/I2C",
+                spec2Label: "Diagnóstico",
+                spec2: "Telemetría BMC fuera de banda",
+                pos: new THREE.Vector3(-2.6, 3.3, 0.35),
+                camPos: new THREE.Vector3(-2.6, 4.8, 6.5),
+                camTarget: new THREE.Vector3(-2.6, 2.6, 0)
+            },
+            {
+                id: 7,
+                category: "Interconexión de Alta Densidad",
+                title: "Cabezal Auxiliar de Alimentación / Control",
+                desc: "Conector lateral de alta densidad utilizado en arquitecturas de servidores modulares y nodos multi-GPU para sincronización de relojes de precisión (SyncE / PTP IEEE 1588) y potencia suplementaria.",
+                spec1Label: "Sincronización Red",
+                spec1: "IEEE 1588 PTP / SyncE",
+                spec2Label: "Suministro Auxiliar",
+                spec2: "Interconexión modular rack",
+                pos: new THREE.Vector3(7.65, 0.9, 0.55),
+                camPos: new THREE.Vector3(10.5, 2.4, 6.8),
+                camTarget: new THREE.Vector3(7.2, 0.6, 0.2)
+            },
+            {
+                id: 8,
+                category: "Integridad de Señal",
+                title: "Matriz SMD y Condensadores MLCC",
+                desc: "Cientos de micro-condensadores cerámicos multicapa (MLCC) y resistencias de precisión situados alrededor del sustrato BGA para filtrar ruido de alta frecuencia en las líneas diferenciales de 224G.",
+                spec1Label: "Construcción Placa",
+                spec1: "PCB 14+ Capas / Megtron",
+                spec2Label: "Integridad Eléctrica",
+                spec2: "Baja pérdida dieléctrica",
+                pos: new THREE.Vector3(-0.6, -0.8, 0.25),
+                camPos: new THREE.Vector3(-0.8, -0.2, 6.2),
+                camTarget: new THREE.Vector3(-0.6, -0.8, 0)
+            }
+        ];
+
+        const CAMERA_PRESETS = {
+            overview: { pos: new THREE.Vector3(-1.2, 3.2, 14.5), target: new THREE.Vector3(0, -0.2, 0) },
+            asic:     { pos: new THREE.Vector3(3.2, 2.0, 6.6),   target: new THREE.Vector3(3.1, 0.3, 0) },
+            osfp:     { pos: new THREE.Vector3(-5.8, 3.2, 7.6),  target: new THREE.Vector3(-4.5, 0.8, 0.4) },
+            pcie:     { pos: new THREE.Vector3(0.4, -4.4, 7.2),  target: new THREE.Vector3(0.4, -2.9, 0) },
+            vrm:      { pos: new THREE.Vector3(6.4, 1.3, 6.4),   target: new THREE.Vector3(5.8, -0.2, 0) },
+            back:     { pos: new THREE.Vector3(1.5, 2.6, -14.2), target: new THREE.Vector3(0, -0.2, 0) }
+        };
+
+        // Generación de texturas procedimentales
+        function createPCBTextures() {
+            const w = 2048, h = 1024;
+            const diffCanvas = document.createElement('canvas');
+            diffCanvas.width = w; diffCanvas.height = h;
+            const ctx = diffCanvas.getContext('2d');
+
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = w; bumpCanvas.height = h;
+            const bctx = bumpCanvas.getContext('2d');
+
+            ctx.fillStyle = '#111317';
+            ctx.fillRect(0, 0, w, h);
+
+            bctx.fillStyle = '#404040';
+            bctx.fillRect(0, 0, w, h);
+
+            // Micro-trama de fibra
+            ctx.fillStyle = 'rgba(255,255,255,0.015)';
+            for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+            for (let x = 0; x < w; x += 4) ctx.fillRect(x, 0, 1, h);
+
+            // Pistas de cobre
+            ctx.strokeStyle = '#1d2228';
+            bctx.strokeStyle = '#909090';
+            ctx.lineWidth = 2.5;
+            bctx.lineWidth = 2.5;
+
+            for (let i = 0; i < 65; i++) {
+                const startX = 1220 + i * 5.2;
+                const startY = 580 + (i % 5) * 8;
+                const midY = 740 + (i % 8) * 6;
+                const endX = 680 + i * 11.5;
+                const endY = 960;
+
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(startX, midY);
+                ctx.lineTo(endX, midY + 70);
+                ctx.lineTo(endX, endY);
+                ctx.stroke();
+
+                bctx.beginPath();
+                bctx.moveTo(startX, startY);
+                bctx.lineTo(startX, midY);
+                bctx.lineTo(endX, midY + 70);
+                bctx.lineTo(endX, endY);
+                bctx.stroke();
+            }
+
+            for (let i = 0; i < 48; i++) {
+                const y0 = 330 + i * 5.5;
+                ctx.beginPath();
+                ctx.moveTo(1180, y0);
+                ctx.lineTo(980, y0 - 25);
+                ctx.lineTo(780, y0 - 25);
+                ctx.stroke();
+
+                bctx.beginPath();
+                bctx.moveTo(1180, y0);
+                bctx.lineTo(980, y0 - 25);
+                bctx.lineTo(780, y0 - 25);
+                bctx.stroke();
+            }
+
+            // Vías doradas
+            ctx.fillStyle = '#8c7335';
+            bctx.fillStyle = '#ffffff';
+            for (let i = 0; i < 420; i++) {
+                const vx = 120 + ((i * 197) % (w - 240));
+                const vy = 80 + ((i * 131) % (h - 220));
+                ctx.beginPath();
+                ctx.arc(vx, vy, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                bctx.beginPath();
+                bctx.arc(vx, vy, 2.2, 0, Math.PI * 2);
+                bctx.fill();
+            }
+
+            // Serigrafía técnica
+            ctx.fillStyle = 'rgba(235, 240, 245, 0.72)';
+            ctx.font = 'bold 20px "JetBrains Mono", monospace';
+            ctx.fillText('NVIDIA CONNECTX-9 SUPERNIC', 780, 110);
+            ctx.font = '14px "JetBrains Mono", monospace';
+            ctx.fillText('P/N: 900-9X91E-0080-ST0   REV A2', 780, 134);
+            ctx.fillText('PCIe GEN6 x16  800GbE / XDR IB', 740, 820);
+
+            ctx.font = '11px "JetBrains Mono", monospace';
+            ctx.fillStyle = 'rgba(210, 220, 230, 0.55)';
+            const labels = ['U1', 'U4', 'C102', 'C118', 'R45', 'L1', 'L2', 'Q12', 'Q14', 'J3', 'J4', 'TP1', 'TP2'];
+            labels.forEach((txt, idx) => {
+                ctx.fillText(txt, 250 + idx * 125, 650 + (idx % 3) * 45);
+            });
+
+            const diffTex = new THREE.CanvasTexture(diffCanvas);
+            diffTex.anisotropy = 8;
+            const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+            bumpTex.anisotropy = 8;
+
+            return { diffTex, bumpTex };
+        }
+
+        function createSiliconDieTexture() {
+            const size = 512;
+            const canvas = document.createElement('canvas');
+            canvas.width = size; canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, size, size);
+            grad.addColorStop(0.0, '#3b2d5e');
+            grad.addColorStop(0.25, '#8c6d3f');
+            grad.addColorStop(0.5, '#2b5866');
+            grad.addColorStop(0.75, '#6b4c7a');
+            grad.addColorStop(1.0, '#4f6e38');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, size, size);
+
+            const blocks = [
+                { x: 24, y: 24, w: 210, h: 190, c: 'rgba(220, 190, 120, 0.35)' },
+                { x: 250, y: 24, w: 238, h: 190, c: 'rgba(110, 185, 220, 0.32)' },
+                { x: 24, y: 230, w: 145, h: 258, c: 'rgba(180, 130, 210, 0.34)' },
+                { x: 185, y: 230, w: 150, h: 120, c: 'rgba(130, 210, 150, 0.35)' },
+                { x: 185, y: 365, w: 150, h: 123, c: 'rgba(235, 175, 110, 0.35)' },
+                { x: 350, y: 230, w: 138, h: 258, c: 'rgba(120, 160, 230, 0.35)' }
+            ];
+
+            blocks.forEach(b => {
+                ctx.fillStyle = b.c;
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+                ctx.fillStyle = 'rgba(255,255,255,0.14)';
+                for (let gx = b.x + 8; gx < b.x + b.w - 8; gx += 12) {
+                    for (let gy = b.y + 8; gy < b.y + b.h - 8; gy += 8) {
+                        if ((gx + gy) % 3 === 0) ctx.fillRect(gx, gy, 8, 4);
+                    }
+                }
+            });
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        function createMeshTexture() {
+            const size = 256;
+            const canvas = document.createElement('canvas');
+            canvas.width = size; canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#1b1e23';
+            ctx.fillRect(0, 0, size, size);
+
+            ctx.fillStyle = '#0d0f12';
+            for (let y = 0; y < size; y += 8) {
+                for (let x = 0; x < size; x += 8) {
+                    const offset = (y % 16 === 0) ? 0 : 4;
+                    ctx.beginPath();
+                    ctx.arc(x + offset, y, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(14, 10);
+            return tex;
+        }
+
+        // Inicialización de Three.js
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+
+        const camera = new THREE.PerspectiveCamera(36, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.copy(CAMERA_PRESETS.overview.pos);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        let highQuality = false;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.25;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.minDistance = 4.2;
+        controls.maxDistance = 24;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.85;
+
+        // Iluminación de estudio
+        const ambientLight = new THREE.AmbientLight(0xdbe4f0, 0.68);
+        scene.add(ambientLight);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+        keyLight.position.set(8, 12, 12);
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight(0x8ab4f8, 0.85);
+        fillLight.position.set(-10, -6, 10);
+        scene.add(fillLight);
+
+        const backLight = new THREE.DirectionalLight(0xffffff, 1.3);
+        backLight.position.set(0, 8, -14);
+        scene.add(backLight);
+
+        const rimLight = new THREE.PointLight(0x76B900, 1.15, 25);
+        rimLight.position.set(-9, 5, 5);
+        scene.add(rimLight);
+
+        // Construcción del Modelo 3D
+        const cardRoot = new THREE.Group();
+        scene.add(cardRoot);
+
+        const grpPCB = new THREE.Group();
+        const grpOSFP = new THREE.Group();
+        const grpASIC = new THREE.Group();
+        const grpBracket = new THREE.Group();
+        const grpVRM = new THREE.Group();
+
+        cardRoot.add(grpPCB, grpOSFP, grpASIC, grpBracket, grpVRM);
+
+        const { diffTex, bumpTex } = createPCBTextures();
+        const matPCB = new THREE.MeshStandardMaterial({
+            map: diffTex,
+            bumpMap: bumpTex,
+            bumpScale: 0.015,
+            roughness: 0.42,
+            metalness: 0.18
+        });
+
+        const matGold = new THREE.MeshStandardMaterial({ color: 0xe6b84c, roughness: 0.22, metalness: 0.92 });
+        const matAnodizedBlack = new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.38, metalness: 0.72 });
+        const matOSFPMesh = new THREE.MeshStandardMaterial({ map: createMeshTexture(), roughness: 0.45, metalness: 0.65 });
+        const matSteel = new THREE.MeshStandardMaterial({ color: 0xcbd2d9, roughness: 0.28, metalness: 0.88 });
+        const matSiliconDie = new THREE.MeshPhysicalMaterial({
+            map: createSiliconDieTexture(),
+            roughness: 0.12,
+            metalness: 0.55,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.08,
+            reflectivity: 1.0
+        });
+        const matChipSubstrate = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.5, metalness: 0.25 });
+        const matInductor = new THREE.MeshStandardMaterial({ color: 0x7a7f87, roughness: 0.45, metalness: 0.65 });
+        const matSMDBlack = new THREE.MeshStandardMaterial({ color: 0x111215, roughness: 0.4, metalness: 0.3 });
+        const matSMDCap = new THREE.MeshStandardMaterial({ color: 0x8a6240, roughness: 0.35, metalness: 0.4 });
+
+        // A. PCB y Conector PCIe Gen6 x16
+        const pcbMain = new THREE.Mesh(new THREE.BoxGeometry(16.84, 6.85, 0.16), matPCB);
+        grpPCB.add(pcbMain);
+
+        const pcieTabShort = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.82, 0.16), matPCB);
+        pcieTabShort.position.set(-2.35, -3.82, 0);
+        grpPCB.add(pcieTabShort);
+
+        const pcieTabLong = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.82, 0.16), matPCB);
+        pcieTabLong.position.set(2.05, -3.82, 0);
+        grpPCB.add(pcieTabLong);
+
+        const pcieHook = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.16), matPCB);
+        pcieHook.position.set(6.45, -3.68, 0);
+        grpPCB.add(pcieHook);
+
+        const pinGeo = new THREE.BoxGeometry(0.055, 0.62, 0.015);
+        for (let i = 0; i < 11; i++) {
+            const px = -2.82 + i * 0.092;
+            const pinF = new THREE.Mesh(pinGeo, matGold);
+            pinF.position.set(px, -3.88, 0.085);
+            const pinB = new THREE.Mesh(pinGeo, matGold);
+            pinB.position.set(px, -3.88, -0.085);
+            grpPCB.add(pinF, pinB);
+        }
+        for (let i = 0; i < 71; i++) {
+            const px = -1.42 + i * 0.098;
+            const pinF = new THREE.Mesh(pinGeo, matGold);
+            pinF.position.set(px, -3.88, 0.085);
+            const pinB = new THREE.Mesh(pinGeo, matGold);
+            pinB.position.set(px, -3.88, -0.085);
+            grpPCB.add(pinF, pinB);
+        }
+
+        const holeCoords = [
+            [-7.4, 2.85], [-7.4, -2.65], [-0.8, 2.85], [-0.8, -2.35],
+            [0.9, 1.35],  [5.4, 2.35],   [4.4, -1.75], [7.6, -2.55], [6.45, -3.72]
+        ];
+        const ringGeo = new THREE.RingGeometry(0.11, 0.24, 24);
+        const holeCenterGeo = new THREE.CircleGeometry(0.105, 20);
+        const matDarkHole = new THREE.MeshBasicMaterial({ color: 0x050608 });
+
+        holeCoords.forEach(([hx, hy]) => {
+            const rFront = new THREE.Mesh(ringGeo, matGold);
+            rFront.position.set(hx, hy, 0.083);
+            const cFront = new THREE.Mesh(holeCenterGeo, matDarkHole);
+            cFront.position.set(hx, hy, 0.084);
+
+            const rBack = new THREE.Mesh(ringGeo, matGold);
+            rBack.rotation.y = Math.PI;
+            rBack.position.set(hx, hy, -0.083);
+            const cBack = new THREE.Mesh(holeCenterGeo, matDarkHole);
+            cBack.rotation.y = Math.PI;
+            cBack.position.set(hx, hy, -0.084);
+
+            grpPCB.add(rFront, cFront, rBack, cBack);
+        });
+
+        // B. Jaulas OSFP224
+        const osfpBase = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.35, 1.15), matAnodizedBlack);
+        osfpBase.position.set(-4.55, 1.25, 0.65);
+        grpOSFP.add(osfpBase);
+
+        const osfpPad1 = new THREE.Mesh(new THREE.BoxGeometry(3.55, 2.05, 0.12), matOSFPMesh);
+        osfpPad1.position.set(-5.9, 1.25, 1.25);
+        const osfpPad2 = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.05, 0.12), matOSFPMesh);
+        osfpPad2.position.set(-2.55, 1.25, 1.25);
+        grpOSFP.add(osfpPad1, osfpPad2);
+
+        const frame1 = new THREE.Mesh(new THREE.BoxGeometry(3.7, 2.22, 0.08), matAnodizedBlack);
+        frame1.position.set(-5.9, 1.25, 1.21);
+        const frame2 = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.22, 0.08), matAnodizedBlack);
+        frame2.position.set(-2.55, 1.25, 1.21);
+        grpOSFP.add(frame1, frame2);
+
+        const portMouth = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.38, 1.22), matSteel);
+        portMouth.position.set(-8.2, 1.25, 0.68);
+        grpOSFP.add(portMouth);
+
+        for (let i = 0; i < 6; i++) {
+            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 1.28), matAnodizedBlack);
+            fin.position.set(-8.18, 0.35 + i * 0.36, 0.68);
+            grpOSFP.add(fin);
+        }
+
+        // C. ASIC ConnectX-9 SuperNIC
+        const asicSub = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.75, 0.16), matChipSubstrate);
+        asicSub.position.set(3.1, 0.45, 0.16);
+        grpASIC.add(asicSub);
+
+        const stiffener = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.55, 0.05), matAnodizedBlack);
+        stiffener.position.set(3.1, 0.45, 0.25);
+        grpASIC.add(stiffener);
+
+        const siliconDie = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.48, 0.09), matSiliconDie);
+        siliconDie.position.set(3.1, 0.45, 0.29);
+        grpASIC.add(siliconDie);
+
+        for (let i = 0; i < 14; i++) {
+            const offset = -0.78 + i * 0.12;
+            const cTop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.05), matGold);
+            cTop.position.set(3.1 + offset, 1.38, 0.27);
+            const cBot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.05), matGold);
+            cBot.position.set(3.1 + offset, -0.48, 0.27);
+            grpASIC.add(cTop, cBot);
+        }
+
+        // D. VRM, Inductores y SMD
+        const inductorCoords = [[5.55, -0.95], [6.45, -0.95], [5.85, 1.65]];
+        inductorCoords.forEach(([ix, iy]) => {
+            const ind = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.34), matInductor);
+            ind.position.set(ix, iy, 0.25);
+            grpVRM.add(ind);
+        });
+
+        const rightHeader = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.75, 0.68), matAnodizedBlack);
+        rightHeader.position.set(7.75, 0.9, 0.42);
+        grpVRM.add(rightHeader);
+
+        [-3.4, -2.5].forEach(tx => {
+            const topConn = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.42), matAnodizedBlack);
+            topConn.position.set(tx, 3.22, 0.29);
+            grpVRM.add(topConn);
+        });
+
+        const smdFrontList = [
+            [-6.4, -1.3, 0.55, 0.55, 0.18], [-5.2, -1.6, 0.72, 0.68, 0.22],
+            [-3.9, -1.2, 0.48, 0.48, 0.16], [-3.1, -1.4, 0.62, 0.62, 0.24],
+            [-2.1, -1.1, 0.45, 0.45, 0.16], [-1.3, -1.6, 0.58, 0.58, 0.20],
+            [-0.2, -1.2, 0.52, 0.52, 0.18], [0.7,  -1.1, 0.44, 0.44, 0.16],
+            [4.8,   2.8, 0.50, 0.45, 0.16], [6.2,   2.7, 0.55, 0.45, 0.16],
+            [6.8,   1.8, 0.45, 0.45, 0.16], [5.4,  -1.9, 0.50, 0.50, 0.18]
+        ];
+
+        smdFrontList.forEach(([sx, sy, sw, sh, sd]) => {
+            const chip = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), matSMDBlack);
+            chip.position.set(sx, sy, 0.08 + sd / 2);
+            grpPCB.add(chip);
+        });
+
+        for (let i = 0; i < 68; i++) {
+            const cx = -7.0 + ((i * 213) % 142) * 0.1;
+            const cy = -2.6 + ((i * 97) % 54) * 0.1;
+            if ((cx > 1.5 && cx < 4.7 && cy > -1.1 && cy < 2.0) || (cx < -0.9 && cy > 0.0)) continue;
+
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.08), matSMDCap);
+            cap.position.set(cx, cy, 0.12);
+            grpPCB.add(cap);
+        }
+
+        for (let i = 0; i < 85; i++) {
+            const bx = -7.2 + ((i * 179) % 144) * 0.1;
+            const by = -2.7 + ((i * 113) % 56) * 0.1;
+            const isChip = (i % 9 === 0);
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(isChip ? 0.48 : 0.16, isChip ? 0.48 : 0.09, 0.08),
+                isChip ? matSMDBlack : matSMDCap
+            );
+            mesh.position.set(bx, by, -0.12);
+            grpPCB.add(mesh);
+        }
+
+        // E. Bracket HHHL
+        const bracketPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 7.95, 1.85), matSteel);
+        bracketPlate.position.set(-8.49, -0.15, 0.72);
+        grpBracket.add(bracketPlate);
+
+        const bracketTopTab = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 1.85), matSteel);
+        bracketTopTab.position.set(-8.0, 3.85, 0.72);
+        grpBracket.add(bracketTopTab);
+
+        for (let i = 0; i < 4; i++) {
+            const vent = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.95), matDarkHole);
+            vent.position.set(-8.49, -2.8 + i * 0.65, 0.72);
+            grpBracket.add(vent);
+        }
+
+        // Gestión de Pines 3D y Panel Lateral
+        const hotspotsLayer = document.getElementById('hotspots-layer');
+        const pinSelectorGrid = document.getElementById('pin-selector-grid');
+        const hotspotElements = [];
+        const pinGridBtns = [];
+        let labelsVisible = true;
+        let isExploded = false;
+        let targetCamPos = null;
+        let targetControlsLookAt = null;
+
+        HOTSPOTS_DATA.forEach(item => {
+            // Pin flotante sobre el canvas 3D
+            const el = document.createElement('button');
+            el.className = 'hotspot pointer-events-auto' + (item.id === 1 ? ' active' : '');
+            el.textContent = item.id;
+            el.setAttribute('aria-label', item.title);
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectHotspot(item.id);
+            });
+            hotspotsLayer.appendChild(el);
+            hotspotElements.push({ data: item, el });
+
+            // Botón en el panel lateral
+            const gridBtn = document.createElement('button');
+            gridBtn.className = 'btn-ui py-1.5 rounded-lg text-xs font-mono font-semibold border border-white/10 text-gray-300' + (item.id === 1 ? ' active' : '');
+            gridBtn.textContent = `0${item.id}`;
+            gridBtn.addEventListener('click', () => selectHotspot(item.id));
+            pinSelectorGrid.appendChild(gridBtn);
+            pinGridBtns.push({ id: item.id, btn: gridBtn });
+        });
+
+        function selectHotspot(id) {
+            const item = HOTSPOTS_DATA.find(h => h.id === id);
+            if (!item) return;
+
+            hotspotElements.forEach(h => h.el.classList.toggle('active', h.data.id === id));
+            pinGridBtns.forEach(b => b.btn.classList.toggle('active', b.id === id));
+
+            document.getElementById('diag-pin-num').textContent = `0${item.id}`;
+            document.getElementById('card-badge').textContent = item.id;
+            document.getElementById('card-category').textContent = item.category;
+            document.getElementById('card-title').textContent = item.title;
+            document.getElementById('card-desc').textContent = item.desc;
+            document.getElementById('spec-1-label').textContent = item.spec1Label;
+            document.getElementById('spec-1').textContent = item.spec1;
+            document.getElementById('spec-2-label').textContent = item.spec2Label;
+            document.getElementById('spec-2').textContent = item.spec2;
+
+            setAutoRotate(false);
+            targetCamPos = item.camPos.clone();
+            targetControlsLookAt = item.camTarget.clone();
+        }
+
+        const tempV = new THREE.Vector3();
+        function updateHotspotsPosition() {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            hotspotElements.forEach(({ data, el }) => {
+                if (!labelsVisible) {
+                    el.classList.add('hidden-pin');
+                    return;
+                }
+                el.classList.remove('hidden-pin');
+
+                tempV.copy(data.pos);
+                if (isExploded) {
+                    if (data.id === 1) tempV.z += 1.25;
+                    if (data.id === 2) tempV.z += 1.45;
+                    if (data.id === 5) tempV.x -= 1.35;
+                    if (data.id === 4 || data.id === 7) tempV.z += 0.90;
+                }
+
+                tempV.project(camera);
+
+                const x = (tempV.x * 0.5 + 0.5) * width;
+                const y = (-(tempV.y * 0.5) + 0.5) * height;
+
+                el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+
+                const isBehind = (camera.position.z < 0 && data.pos.z > 0) || (camera.position.z > 0 && data.pos.z < -0.1);
+                el.classList.toggle('occluded', isBehind);
+            });
+        }
+
+        // Controles del Visor 3D
+        const btnAutoRotate = document.getElementById('btn-autorotate');
+        function setAutoRotate(state) {
+            controls.autoRotate = state;
+            btnAutoRotate.classList.toggle('active', state);
+        }
+        btnAutoRotate.addEventListener('click', () => setAutoRotate(!controls.autoRotate));
+
+        controls.addEventListener('start', () => {
+            targetCamPos = null;
+            targetControlsLookAt = null;
+        });
+
+        const btnExplode = document.getElementById('btn-explode');
+        btnExplode.addEventListener('click', () => {
+            isExploded = !isExploded;
+            btnExplode.classList.toggle('active', isExploded);
+        });
+
+        const btnLabels = document.getElementById('btn-labels');
+        btnLabels.addEventListener('click', () => {
+            labelsVisible = !labelsVisible;
+            btnLabels.classList.toggle('active', labelsVisible);
+        });
+
+        const btnPerf = document.getElementById('btn-perf');
+        const perfText = document.getElementById('perf-text');
+        btnPerf.addEventListener('click', () => {
+            highQuality = !highQuality;
+            btnPerf.classList.toggle('active', highQuality);
+            renderer.setPixelRatio(highQuality ? Math.min(window.devicePixelRatio, 2) : 1.25);
+            perfText.textContent = highQuality ? 'Alta Definición' : 'Modo Fluido';
+        });
+
+        document.querySelectorAll('.cam-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.cam-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+
+                const presetKey = btn.getAttribute('data-cam');
+                const preset = CAMERA_PRESETS[presetKey];
+                if (preset) {
+                    setAutoRotate(presetKey === 'overview');
+                    targetCamPos = preset.pos.clone();
+                    targetControlsLookAt = preset.target.clone();
+                }
+            });
+        });
+
+        window.addEventListener('resize', () => {
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const targetOSFPZ = isExploded ? 1.45 : 0;
+            const targetASICZ = isExploded ? 1.25 : 0;
+            const targetVRMZ  = isExploded ? 0.90 : 0;
+            const targetBrkX  = isExploded ? -1.35 : 0;
+
+            grpOSFP.position.z += (targetOSFPZ - grpOSFP.position.z) * 0.08;
+            grpASIC.position.z += (targetASICZ - grpASIC.position.z) * 0.08;
+            grpVRM.position.z  += (targetVRMZ  - grpVRM.position.z)  * 0.08;
+            grpBracket.position.x += (targetBrkX - grpBracket.position.x) * 0.08;
+
+            if (targetCamPos && targetControlsLookAt) {
+                camera.position.lerp(targetCamPos, 0.07);
+                controls.target.lerp(targetControlsLookAt, 0.07);
+
+                if (camera.position.distanceTo(targetCamPos) < 0.04) {
+                    targetCamPos = null;
+                    targetControlsLookAt = null;
+                }
+            }
+
+            controls.update();
+            updateHotspotsPosition();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
